@@ -1,47 +1,50 @@
 package org.unsch.controllers;
 
-import org.unsch.dtos.CustomerDTO;
-import org.unsch.models.Customer;
-import org.unsch.services.CustomerService;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.unsch.domain.ports.in.CustomerUseCase;
+import org.unsch.dtos.CustomerDTO;
 
-import java.net.URI;
+import java.util.List;
 
 @RestController
-@RequestMapping(value = "customers")
+@RequestMapping("/customers")
 public class CustomerController {
 
-    @Autowired
-    private CustomerService customerService;
+    private final CustomerUseCase customerUseCase;
+
+    public CustomerController(CustomerUseCase customerUseCase) {
+        this.customerUseCase = customerUseCase;
+    }
 
     @PostMapping
     public ResponseEntity<?> create(@RequestBody CustomerDTO dto) {
-        if (customerService.findByDni(dto.getDni()).isPresent()) {
-            return ResponseEntity.unprocessableEntity().body("Customer already exists");
+        try {
+            CustomerDTO created = customerUseCase.createCustomer(dto);
+            return ResponseEntity
+                    .status(HttpStatus.CREATED)
+                    .header("Location", "/customers/" + created.getId())
+                    .body(created);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .status(HttpStatus.UNPROCESSABLE_ENTITY)
+                    .body(new ErrorMessage("Customer already exists"));
         }
-        if (customerService.findByEmail(dto.getEmail()).isPresent()) {
-            return ResponseEntity.unprocessableEntity().body("Customer already exists");
-        }
+    }
 
-        var customer = new Customer();
-        customer.setName(dto.getName());
-        customer.setDni(dto.getDni());
-        customer.setEmail(dto.getEmail());
+    public record ErrorMessage(String message) {
+    }
 
-        customer = customerService.save(customer);
-
-        return ResponseEntity.created(URI.create("/customers/" + customer.getId())).body(customer);
+    @GetMapping
+    public ResponseEntity<List<CustomerDTO>> getAll() {
+        return ResponseEntity.ok(customerUseCase.findAllCustomers());
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> get(@PathVariable Long id) {
-        var customer = customerService.findById(id);
-        if (customer.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
-
-        return ResponseEntity.ok(customer.get());
+    public ResponseEntity<CustomerDTO> getById(@PathVariable Long id) {
+        return customerUseCase.findCustomerById(id)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
     }
 }
